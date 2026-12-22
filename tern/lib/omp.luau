@@ -980,4 +980,77 @@ function M.resolve_provider_icon(
 	return nil
 end
 
+-- 优先按模型自身 ID 识别模型品牌图标，无法识别时回退到 Provider 图标
+function M.resolve_model_icon(
+	model_id: string,
+	provider_name: string,
+	configured_icons: { [string]: string }?,
+	scanned: ScannedProvider?
+): string?
+	local lower_id = string.lower(model_id)
+	local model_rules: { { string } } = {
+		{ "claude", "anthropic" },
+		{ "gemini", "gemini" },
+		{ "gemma", "google" },
+		{ "deepseek", "deepseek" },
+		{ "minimax", "minimax" },
+		{ "kimi", "kimi-code" },
+		{ "moonshot", "moonshot" },
+		{ "qwen", "qwen-portal" },
+		{ "qwq", "qwen-portal" },
+		{ "chatglm", "zai" },
+		{ "glm", "zai" },
+		{ "codex", "openai-codex" },
+		{ "chatgpt", "openai" },
+		{ "gpt", "openai" },
+		{ "^o[134]%-", "openai" },
+		{ "/o[134]%-", "openai" },
+		{ "^o[134]$", "openai" },
+		{ "/o[134]$", "openai" },
+		{ "grok", "xai" },
+		{ "mistral", "mistral" },
+		{ "mixtral", "mistral" },
+		{ "codestral", "mistral" },
+		{ "devstral", "mistral" },
+		{ "magistral", "mistral" },
+		{ "llama", "meta" },
+		{ "amazon", "amazon-bedrock" },
+		{ "nova%-", "amazon-bedrock" },
+		{ "ergo%-", "amazon-bedrock" },
+		{ "titan%-", "amazon-bedrock" },
+		{ "cohere", "cohere" },
+		{ "command%-", "cohere" },
+		{ "sonar", "perplexity" },
+		{ "perplexity", "perplexity" },
+		{ "stepfun", "stepfun" },
+		{ "step%-", "stepfun" },
+		{ "mimo", "xiaomi" },
+		{ "xiaomi", "xiaomi" },
+		{ "nemotron", "nvidia" },
+		{ "nvidia", "nvidia" },
+		{ "ernie", "qianfan" },
+		{ "mercury", "inception" },
+		{ "lfm", "liquid" },
+	}
+	local best_start: number? = nil
+	local best_len = 0
+	local best_logo: string? = nil
+	for _, rule in ipairs(model_rules) do
+		local s, e = string.find(lower_id, rule[1])
+		if s and e then
+			local mlen = e - s + 1
+			if best_start == nil or s < best_start or (s == best_start and mlen > best_len) then
+				best_start = s
+				best_len = mlen
+				best_logo = rule[2]
+			end
+		end
+	end
+	if best_logo then
+		return "provider:" .. best_logo
+	end
+
+	return M.resolve_provider_icon(provider_name, configured_icons, scanned)
+end
+
 return M

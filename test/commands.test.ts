@@ -123,6 +123,10 @@ describe("extension command", () => {
 		await handler!("show demo", ctx);
 		expect(notifications.at(-1)?.msg).toContain("Tern Icon: provider:openai");
 
+		await handler!("reset-meta demo", ctx);
+		const afterReset = await readModelsFile(modelsPath);
+		expect(afterReset.data.providers?.demo?.models).toEqual([{ id: "m-fast" }]);
+
 		await handler!("remove demo", ctx);
 		const after = await readModelsFile(modelsPath);
 		expect(after.data.providers?.demo).toBeUndefined();

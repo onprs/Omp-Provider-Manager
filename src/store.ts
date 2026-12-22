@@ -493,6 +493,22 @@ export async function writeModelRoleToConfig(
 	});
 }
 
+// 移除静态模型中的元数据覆写（contextWindow/maxTokens/input/reasoning/thinking/cost），恢复 omp 内置目录自动继承
+export function resetModelMetadataToCatalog(model: ModelEntry): ModelEntry {
+	const {
+		name: _name,
+		contextWindow: _contextWindow,
+		maxContextWindow: _maxContextWindow,
+		maxTokens: _maxTokens,
+		input: _input,
+		reasoning: _reasoning,
+		thinking: _thinking,
+		cost: _cost,
+		...rest
+	} = model;
+	return rest;
+}
+
 // ===== providerIcons 维护（新增、更新、重命名迁移、删除清理、批量自动匹配）=====
 
 export function withProviderIcon(

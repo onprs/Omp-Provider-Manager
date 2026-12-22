@@ -155,7 +155,10 @@ export interface OmpModel {
 	kind?: string;
 	contextWindow?: number;
 	maxTokens?: number;
+	input?: string[];
 	reasoning?: boolean;
+	thinking?: ThinkingConfig | string[];
+	cost?: ModelCost;
 	[key: string]: unknown;
 }
 

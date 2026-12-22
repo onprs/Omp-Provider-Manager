@@ -26,6 +26,7 @@ import {
 	readModelRoles,
 	readModelsFile,
 	renameProviderIcon,
+	resetModelMetadataToCatalog,
 	saveAndVerifyModels,
 	withProviderIcon,
 	writeModelRoleToConfig,
@@ -418,6 +419,8 @@ async function runAddProviderWizard(
 
 	if (selectedModels.length > 0) {
 		newProvider.models = selectedModels;
+		// 已明确勾选或指定静态模型，关闭自动全量发现以避免未选模型进入列表
+		delete newProvider.discovery;
 	}
 
 	let nextData: ModelsFileConfig = {
@@ -528,6 +531,51 @@ async function assignRoleInteractive(
 
 // ===== 单个模型元数据编辑 =====
 
+const VALID_THINKING_EFFORTS = new Set<string>([
+	"minimal",
+	"low",
+	"medium",
+	"high",
+	"xhigh",
+	"max",
+	"persistent",
+]);
+
+function formatEffectiveThinking(
+	configured: ModelEntry["thinking"],
+	liveThinking: unknown,
+): string {
+	if (configured) {
+		return `${configured.mode}: ${configured.efforts.join(",")} (custom)`;
+	}
+	if (Array.isArray(liveThinking) && liveThinking.length > 0) {
+		return `${liveThinking.join(",")} (catalog)`;
+	}
+	if (
+		liveThinking &&
+		typeof liveThinking === "object" &&
+		Array.isArray((liveThinking as { efforts?: unknown }).efforts)
+	) {
+		const t = liveThinking as { mode?: string; efforts: string[] };
+		const label = t.mode ? `${t.mode}: ${t.efforts.join(",")}` : t.efforts.join(",");
+		return `${label} (catalog)`;
+	}
+	return "inherit (catalog)";
+}
+
+function hasCustomModelMetadata(model: ModelEntry): boolean {
+	return (
+		model.name !== undefined ||
+		model.contextWindow !== undefined ||
+		model.maxContextWindow !== undefined ||
+		model.maxTokens !== undefined ||
+		model.input !== undefined ||
+		model.reasoning !== undefined ||
+		model.thinking !== undefined ||
+		model.cost !== undefined
+	);
+}
+
 async function manageSingleModel(
 	pi: OmpExtensionApi,
 	ctx: OmpCommandContext,
@@ -543,24 +591,66 @@ async function manageSingleModel(
 		if (!provider || idx < 0) return;
 		const model = models[idx]!;
 		const selector = `${providerName}/${model.id}`;
+		const live = ctx.modelRegistry
+			?.getAll?.("all")
+			?.find((m) => m.provider === providerName && m.id === model.id);
+
+		const effCtx = model.contextWindow ?? live?.contextWindow;
+		const effMaxOut = model.maxTokens ?? live?.maxTokens;
+		const effInput = model.input ?? live?.input ?? ["text"];
+		const effReasoning = model.reasoning ?? live?.reasoning;
 
 		const summary = [
-			`ctx:${model.contextWindow ?? "-"}`,
-			`maxOut:${model.maxTokens ?? "-"}`,
-			`input:${(model.input ?? ["text"]).join("+")}`,
-			`reasoning:${model.reasoning ? "on" : "off"}`,
-			model.thinking ? `thinking:${model.thinking.mode}` : "thinking:off",
+			`ctx:${effCtx ?? "-"}`,
+			`maxOut:${effMaxOut ?? "-"}`,
+			`input:${effInput.join("+")}`,
+			`reasoning:${effReasoning ? "on" : "off"}`,
 		].join(" | ");
+
+		const ctxLabel =
+			model.contextWindow !== undefined
+				? `${model.contextWindow} (custom)`
+				: live?.contextWindow !== undefined
+					? `${live.contextWindow} (catalog)`
+					: "inherit";
+		const maxOutLabel =
+			model.maxTokens !== undefined
+				? `${model.maxTokens} (custom)`
+				: live?.maxTokens !== undefined
+					? `${live.maxTokens} (catalog)`
+					: "inherit";
+		const inputLabel =
+			model.input !== undefined
+				? `${model.input.join(", ")} (custom)`
+				: live?.input !== undefined
+					? `${live.input.join(", ")} (catalog)`
+					: "inherit";
+		const reasoningLabel =
+			model.reasoning !== undefined
+				? `${model.reasoning} (custom)`
+				: live?.reasoning !== undefined
+					? `${live.reasoning} (catalog)`
+					: "inherit";
+		const thinkingLabel = formatEffectiveThinking(model.thinking, live?.thinking);
+		const pricingLabel = model.cost
+			? `in:${model.cost.input} out:${model.cost.output} (custom)`
+			: live?.cost
+				? `in:${live.cost.input} out:${live.cost.output} (catalog)`
+				: "inherit";
+
+		const resetAction = "Reset metadata to omp catalog defaults";
+		const hasOverrides = hasCustomModelMetadata(model);
 
 		const actions = [
 			"Switch active model to this",
 			"Assign model role (default / smol / slow / plan…)",
-			`Context window (${model.contextWindow ?? "unset"})`,
-			`Max output tokens (${model.maxTokens ?? "unset"})`,
-			`Input modalities (${(model.input ?? ["text"]).join(", ")})`,
-			`Reasoning (${model.reasoning ? "true" : "false"})`,
-			`Thinking config (${model.thinking ? `${model.thinking.mode}: ${model.thinking.efforts.join(",")}` : "none"})`,
-			`Pricing (${model.cost ? `in:${model.cost.input} out:${model.cost.output}` : "unset"})`,
+			`Context window (${ctxLabel})`,
+			`Max output tokens (${maxOutLabel})`,
+			`Input modalities (${inputLabel})`,
+			`Reasoning (${reasoningLabel})`,
+			`Thinking config (${thinkingLabel})`,
+			`Pricing (${pricingLabel})`,
+			...(hasOverrides ? [resetAction] : []),
 			"Edit raw model YAML",
 			"Remove model",
 			"Back",
@@ -595,10 +685,15 @@ async function manageSingleModel(
 		}
 		if (choice === actions[2]) {
 			const raw = await ctx.ui.input(
-				"Context window (tokens)",
-				String(model.contextWindow ?? 128000),
+				"Context window in tokens (leave empty to inherit from omp catalog)",
+				effCtx ? String(effCtx) : "e.g. 200000",
 			);
 			if (raw === undefined) continue;
+			if (!raw.trim()) {
+				const { contextWindow: _cw, ...rest } = model;
+				await updateModel(rest, "Reset contextWindow to inherit from omp catalog.");
+				continue;
+			}
 			const n = Number(raw.trim());
 			if (!Number.isFinite(n) || n <= 0) {
 				ctx.ui.notify("Enter a positive number.", "warning");
@@ -609,10 +704,15 @@ async function manageSingleModel(
 		}
 		if (choice === actions[3]) {
 			const raw = await ctx.ui.input(
-				"Max output tokens",
-				String(model.maxTokens ?? 16384),
+				"Max output tokens (leave empty to inherit from omp catalog)",
+				effMaxOut ? String(effMaxOut) : "e.g. 65536",
 			);
 			if (raw === undefined) continue;
+			if (!raw.trim()) {
+				const { maxTokens: _mt, ...rest } = model;
+				await updateModel(rest, "Reset maxTokens to inherit from omp catalog.");
+				continue;
+			}
 			const n = Number(raw.trim());
 			if (!Number.isFinite(n) || n <= 0) {
 				ctx.ui.notify("Enter a positive number.", "warning");
@@ -623,26 +723,52 @@ async function manageSingleModel(
 		}
 		if (choice === actions[4]) {
 			const modChoice = await ctx.ui.select("Supported input modalities", [
-				"text only",
+				"Inherit from omp catalog",
 				"text + image",
+				"text only",
 			]);
 			if (!modChoice) continue;
+			if (modChoice === "Inherit from omp catalog") {
+				const { input: _in, ...rest } = model;
+				await updateModel(rest, "Reset input modalities to inherit from omp catalog.");
+				continue;
+			}
 			const nextInput = modChoice === "text + image" ? ["text", "image"] : ["text"];
 			await updateModel({ ...model, input: nextInput }, `Updated input=${nextInput.join("+")}.`);
 			continue;
 		}
 		if (choice === actions[5]) {
-			const nextReasoning = !model.reasoning;
+			const picked = await ctx.ui.select("Reasoning capability", [
+				"Inherit from omp catalog",
+				"true",
+				"false",
+			]);
+			if (!picked) continue;
+			if (picked === "Inherit from omp catalog") {
+				const { reasoning: _r, ...rest } = model;
+				await updateModel(rest, "Reset reasoning to inherit from omp catalog.");
+				continue;
+			}
+			const nextReasoning = picked === "true";
 			await updateModel({ ...model, reasoning: nextReasoning }, `reasoning set to ${nextReasoning}.`);
 			continue;
 		}
 		if (choice === actions[6]) {
-			const modeOptions = [...SUPPORTED_THINKING_MODES, "Disable thinking"];
+			const modeOptions = [
+				"Inherit from omp catalog",
+				...SUPPORTED_THINKING_MODES,
+				"Disable thinking",
+			];
 			const pickedMode = await ctx.ui.select("Thinking mode", modeOptions);
 			if (!pickedMode) continue;
+			if (pickedMode === "Inherit from omp catalog") {
+				const { thinking: _removed, ...rest } = model;
+				await updateModel(rest, "Reset thinking config to inherit from omp catalog.");
+				continue;
+			}
 			if (pickedMode === "Disable thinking") {
 				const { thinking: _removed, ...rest } = model;
-				await updateModel(rest, "Removed thinking config.");
+				await updateModel({ ...rest, reasoning: false }, "Disabled thinking for this model.");
 				continue;
 			}
 			const defaultEfforts = model.thinking?.efforts?.join(", ") ?? "low, medium, high";
@@ -653,10 +779,16 @@ async function manageSingleModel(
 			if (rawEfforts === undefined) continue;
 			const efforts = (rawEfforts.trim() || defaultEfforts)
 				.split(",")
-				.map((s) => s.trim())
-				.filter(Boolean) as ThinkingEffort[];
-			if (efforts.length === 0) {
-				ctx.ui.notify("At least one effort level is required.", "warning");
+				.map((s) => s.trim().toLowerCase())
+				.filter(Boolean);
+			const invalid = efforts.filter((e) => !VALID_THINKING_EFFORTS.has(e));
+			if (efforts.length === 0 || invalid.length > 0) {
+				ctx.ui.notify(
+					invalid.length > 0
+						? `Invalid effort level(s): ${invalid.join(", ")}.`
+						: "At least one effort level is required.",
+					"warning",
+				);
 				continue;
 			}
 			await updateModel(
@@ -666,7 +798,7 @@ async function manageSingleModel(
 					thinking: {
 						...(model.thinking ?? {}),
 						mode: pickedMode as ThinkingMode,
-						efforts,
+						efforts: efforts as ThinkingEffort[],
 					},
 				},
 				`Updated thinking (${pickedMode}).`,
@@ -679,13 +811,13 @@ async function manageSingleModel(
 				? `${current.input}, ${current.output}, ${current.cacheRead ?? 0}, ${current.cacheWrite ?? 0}`
 				: "input, output, cacheRead, cacheWrite (per 1M tokens)";
 			const raw = await ctx.ui.input(
-				"Cost per 1M tokens: input, output[, cacheRead[, cacheWrite]] (empty to clear)",
+				"Cost per 1M tokens: input, output[, cacheRead[, cacheWrite]] (empty to inherit)",
 				placeholder,
 			);
 			if (raw === undefined) continue;
 			if (!raw.trim()) {
 				const { cost: _removed, ...rest } = model;
-				await updateModel(rest, "Cleared cost metadata.");
+				await updateModel(rest, "Reset pricing to inherit from omp catalog.");
 				continue;
 			}
 			const rawParts = raw
@@ -713,7 +845,14 @@ async function manageSingleModel(
 			await updateModel({ ...model, cost }, "Updated pricing.");
 			continue;
 		}
-		if (choice === actions[8]) {
+		if (choice === resetAction) {
+			await updateModel(
+				resetModelMetadataToCatalog(model),
+				`Reset "${model.id}" metadata to inherit from omp catalog.`,
+			);
+			continue;
+		}
+		if (choice === "Edit raw model YAML") {
 			const edited = await ctx.ui.editor(
 				`Edit model YAML (${selector})`,
 				stringifyYaml(model),
@@ -733,7 +872,7 @@ async function manageSingleModel(
 			}
 			continue;
 		}
-		if (choice === actions[9]) {
+		if (choice === "Remove model") {
 			const confirmed = await ctx.ui.confirm(
 				"Remove model?",
 				`Remove "${modelId}" from provider "${providerName}"?`,
@@ -769,20 +908,44 @@ async function manageProviderModels(
 		const provider = data.providers?.[providerName];
 		if (!provider) return;
 		const models = provider.models ?? [];
+		const liveById = new Map(
+			(ctx.modelRegistry?.getAll?.("all") ?? [])
+				.filter((m) => m.provider === providerName)
+				.map((m) => [m.id, m]),
+		);
 
 		const rows = models.map((m) => {
+			const live = liveById.get(m.id);
 			const meta: string[] = [];
-			if (m.contextWindow) meta.push(`${Math.round(m.contextWindow / 1000)}k`);
-			if (m.input?.includes("image")) meta.push("vision");
-			if (m.reasoning) meta.push("reasoning");
+			const ctxWin = m.contextWindow ?? live?.contextWindow;
+			const input = m.input ?? live?.input;
+			const reasoning = m.reasoning ?? live?.reasoning;
+			if (ctxWin) meta.push(`${Math.round(ctxWin / 1000)}k`);
+			if (input?.includes("image")) meta.push("vision");
+			if (reasoning) meta.push("reasoning");
 			return meta.length > 0 ? `${m.id}  [${meta.join(", ")}]` : m.id;
 		});
 
 		const addAction = "+ Add model manually…";
+		const disableDiscoveryAction =
+			provider.discovery && models.length > 0
+				? `Disable auto-discovery (currently loading extra remote models)`
+				: undefined;
+		const overriddenCount = models.filter(hasCustomModelMetadata).length;
+		const resetAllMetaAction =
+			overriddenCount > 0
+				? `Reset metadata to omp catalog defaults (${overriddenCount} model(s))`
+				: undefined;
 		const backAction = "Back";
 		const choice = await ctx.ui.select(
 			`${providerName} — Models (${models.length})`,
-			[...rows, addAction, backAction],
+			[
+				...rows,
+				addAction,
+				...(disableDiscoveryAction ? [disableDiscoveryAction] : []),
+				...(resetAllMetaAction ? [resetAllMetaAction] : []),
+				backAction,
+			],
 		);
 		if (choice === undefined || choice === backAction) return;
 
@@ -795,20 +958,65 @@ async function manageProviderModels(
 				continue;
 			}
 			const nextEntry = buildModelEntryFromProbe({ id });
+			const nextProvider: ProviderConfig = {
+				...provider,
+				models: [...models, nextEntry],
+			};
+			// 手动维护静态模型列表时关闭自动发现，避免未选模型进入列表
+			delete nextProvider.discovery;
 			const nextData: ModelsFileConfig = {
 				...data,
 				providers: {
 					...(data.providers ?? {}),
-					[providerName]: {
-						...provider,
-						models: [...models, nextEntry],
-					},
+					[providerName]: nextProvider,
 				},
 			};
 			const ok = await commitModels(ctx, modelsPath, nextData, providerName, `Added model "${id}".`);
 			if (ok) {
 				await manageSingleModel(pi, ctx, modelsPath, providerName, id);
 			}
+			continue;
+		}
+
+		if (disableDiscoveryAction && choice === disableDiscoveryAction) {
+			const nextProvider: ProviderConfig = { ...provider };
+			delete nextProvider.discovery;
+			const nextData: ModelsFileConfig = {
+				...data,
+				providers: {
+					...(data.providers ?? {}),
+					[providerName]: nextProvider,
+				},
+			};
+			await commitModels(
+				ctx,
+				modelsPath,
+				nextData,
+				providerName,
+				`Disabled auto-discovery for "${providerName}"; only configured models will be listed.`,
+			);
+			continue;
+		}
+
+		if (resetAllMetaAction && choice === resetAllMetaAction) {
+			const nextModels = models.map(resetModelMetadataToCatalog);
+			const nextData: ModelsFileConfig = {
+				...data,
+				providers: {
+					...(data.providers ?? {}),
+					[providerName]: {
+						...provider,
+						models: nextModels,
+					},
+				},
+			};
+			await commitModels(
+				ctx,
+				modelsPath,
+				nextData,
+				providerName,
+				`Reset metadata for ${overriddenCount} model(s) in "${providerName}" to inherit from omp catalog.`,
+			);
 			continue;
 		}
 
@@ -1237,13 +1445,19 @@ async function manageSingleProvider(
 			);
 			if (picked === undefined) continue;
 
-			// 保留已有模型的自定义元数据，仅为新增模型生成默认条目
+			// 保留已有模型的自定义元数据，仅为新增模型生成最小条目（继承 omp 内置目录元数据）
 			const merged: ModelEntry[] = picked.map(
 				(pm) => existingById.get(pm.id) ?? buildModelEntryFromProbe(pm),
 			);
+			const hadDiscovery = Boolean(provider.discovery);
 			const nextProvider: ProviderConfig = { ...provider };
-			if (merged.length > 0) nextProvider.models = merged;
-			else delete nextProvider.models;
+			if (merged.length > 0) {
+				nextProvider.models = merged;
+				// 显式挑选静态模型列表时关闭自动全量发现，防止未选模型继续出现在列表
+				delete nextProvider.discovery;
+			} else {
+				delete nextProvider.models;
+			}
 
 			const nextData: ModelsFileConfig = {
 				...data,
@@ -1257,7 +1471,9 @@ async function manageSingleProvider(
 				modelsPath,
 				nextData,
 				providerName,
-				`Synced "${providerName}": ${merged.length} models saved.`,
+				hadDiscovery && merged.length > 0
+					? `Synced "${providerName}": ${merged.length} model(s) saved (disabled auto-discovery).`
+					: `Synced "${providerName}": ${merged.length} model(s) saved.`,
 			);
 			continue;
 		}

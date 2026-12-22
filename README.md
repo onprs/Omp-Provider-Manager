@@ -82,6 +82,7 @@ Quick subcommands:
 | `/provider use <provider/model>` | Switch the active model for the current session |
 | `/provider role <role> <provider/model>` | Assign a model role in `config.yml` |
 | `/provider icon <name> <icon\|auto\|clear>` | Set, auto-match, or reset a provider's Tern icon (or `/provider icon auto` for all) |
+| `/provider reset-meta [name]` | Clear static model metadata overrides to inherit from `omp`'s built-in catalog |
 | `/provider remove <name>` | Delete a provider after backing up `models.yml` |
 | `/provider export [name]` | Export redacted provider YAML |
 

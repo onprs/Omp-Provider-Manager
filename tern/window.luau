@@ -206,7 +206,7 @@ tern.command({
 					label = selector,
 					detail = detail,
 					group = m.provider,
-					icon = omp.resolve_provider_icon(m.provider, provider_icons, scanned_by_name[m.provider]),
+					icon = omp.resolve_model_icon(m.id, m.provider, provider_icons, scanned_by_name[m.provider]),
 					current = is_current,
 					selector = selector,
 				} :: any)

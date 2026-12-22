@@ -12,6 +12,7 @@ import {
 	autoMatchProviderIcons,
 	exportProvidersYaml,
 	readModelsFile,
+	resetModelMetadataToCatalog,
 	saveAndVerifyModels,
 	withProviderIcon,
 	writeModelRoleToConfig,
@@ -28,6 +29,7 @@ const HELP_TEXT = [
 	"  /provider use <provider/id>   Switch active session model",
 	"  /provider role <role> <spec>  Assign model role in config.yml",
 	"  /provider icon <name> <val>   Set Tern icon (or: /provider icon auto)",
+	"  /provider reset-meta [name]   Reset model metadata overrides to omp catalog",
 	"  /provider remove <name>       Delete a provider (backs up models.yml)",
 	"  /provider export [name]       Export provider YAML with keys redacted",
 ].join("\n");
@@ -76,12 +78,17 @@ export async function runProviderSubcommand(
 		}
 		const keyInfo = classifyApiKey(cfg);
 		const modelIds = (cfg.models ?? []).map((m) => m.id);
+		const discoveryLabel = cfg.discovery?.type
+			? modelIds.length > 0
+				? `${cfg.discovery.type} (also loads extra remote models)`
+				: cfg.discovery.type
+			: "off";
 		const lines = [
 			`Provider: ${name}`,
 			`Base URL: ${cfg.baseUrl ?? "(unset)"}`,
 			`API: ${cfg.api ?? "(per-model)"}`,
 			`Auth / Key: ${keyInfo.display}`,
-			`Discovery: ${cfg.discovery?.type ?? "off"}`,
+			`Discovery: ${discoveryLabel}`,
 			`Tern Icon: ${describeProviderIcon(name, data.providerIcons?.[name])}`,
 			`Models (${modelIds.length}): ${modelIds.length > 0 ? modelIds.join(", ") : "(none)"}`,
 		];
@@ -265,6 +272,47 @@ export async function runProviderSubcommand(
 			nextIcon
 				? `Set Tern icon for "${target}" to ${nextIcon}.`
 				: `Reset Tern icon for "${target}" to default.`,
+			"info",
+		);
+		return;
+	}
+
+	if (sub === "reset-meta") {
+		const targetName = tokens[1];
+		const { data } = await readModelsFile(modelsPath);
+		const providers = data.providers ?? {};
+		if (targetName && !providers[targetName]) {
+			ctx.ui.notify(`Provider "${targetName}" not found.`, "warning");
+			return;
+		}
+		const names = targetName ? [targetName] : Object.keys(providers);
+		const nextProviders = { ...providers };
+		let resetCount = 0;
+
+		for (const name of names) {
+			const cfg = providers[name];
+			if (!cfg?.models || cfg.models.length === 0) continue;
+			const nextModels = cfg.models.map((m) => {
+				const cleaned = resetModelMetadataToCatalog(m);
+				if (Object.keys(cleaned).length !== Object.keys(m).length) {
+					resetCount++;
+				}
+				return cleaned;
+			});
+			nextProviders[name] = { ...cfg, models: nextModels };
+		}
+
+		if (resetCount === 0) {
+			ctx.ui.notify("No custom model metadata overrides found.", "info");
+			return;
+		}
+		await saveAndVerifyModels(
+			modelsPath,
+			{ ...data, providers: nextProviders },
+			{ modelRegistry: ctx.modelRegistry, verifyProvider: targetName },
+		);
+		ctx.ui.notify(
+			`Reset metadata overrides on ${resetCount} model(s) to inherit from omp catalog.`,
 			"info",
 		);
 		return;

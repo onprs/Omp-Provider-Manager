@@ -185,20 +185,23 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 	},
 ];
 
-// 将探测得到的模型转换为 models.yml 条目，优先使用接口返回的准确元数据
+// 仅写入远端明确返回的元数据；未返回字段留空，交由 omp 从内置模型目录自动继承准确能力与思考档位
 export function buildModelEntryFromProbe(probeModel: ProbeModel): ModelEntry {
 	const entry: ModelEntry = {
 		id: probeModel.id,
-		input:
-			probeModel.input && probeModel.input.length > 0
-				? [...probeModel.input]
-				: ["text"],
-		contextWindow: probeModel.contextWindow ?? 128_000,
-		maxTokens: probeModel.maxTokens ?? 16_384,
 	};
 
 	if (probeModel.name && probeModel.name !== probeModel.id) {
 		entry.name = probeModel.name;
+	}
+	if (probeModel.input && probeModel.input.length > 0) {
+		entry.input = [...probeModel.input];
+	}
+	if (probeModel.contextWindow !== undefined) {
+		entry.contextWindow = probeModel.contextWindow;
+	}
+	if (probeModel.maxTokens !== undefined) {
+		entry.maxTokens = probeModel.maxTokens;
 	}
 	if (probeModel.reasoning !== undefined) {
 		entry.reasoning = probeModel.reasoning;

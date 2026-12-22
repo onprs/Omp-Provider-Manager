@@ -8,10 +8,12 @@ import {
 	parseImportedProvidersYaml,
 	readModelRoles,
 	readModelsFile,
+	resetModelMetadataToCatalog,
 	saveAndVerifyModels,
 	validateModelsConfig,
 	writeModelRoleToConfig,
 } from "../src/store.ts";
+import { buildModelEntryFromProbe } from "../src/templates.ts";
 import type { ModelsFileConfig, OmpModelRegistry } from "../src/types.ts";
 
 let tmpDir = "";
@@ -186,5 +188,46 @@ describe("store", () => {
 
 		const raw = await fsp.readFile(configPath, "utf-8");
 		expect(raw).toContain("symbolPreset: nerd");
+	});
+
+	test("buildModelEntryFromProbe 不写死兜底默认值，且 resetModelMetadataToCatalog 仅清除元数据覆写", () => {
+		// 仅返回 id 的普通中转模型应保持最小条目，让 omp 从内置目录继承上下文/视觉/思考配置
+		expect(buildModelEntryFromProbe({ id: "deepseek/deepseek-v4.1-flash" })).toEqual({
+			id: "deepseek/deepseek-v4.1-flash",
+		});
+
+		// 远端明确返回元数据时予以保留
+		expect(
+			buildModelEntryFromProbe({
+				id: "openrouter/demo",
+				contextWindow: 256000,
+				maxTokens: 32000,
+				input: ["text", "image"],
+				reasoning: true,
+			}),
+		).toEqual({
+			id: "openrouter/demo",
+			contextWindow: 256000,
+			maxTokens: 32000,
+			input: ["text", "image"],
+			reasoning: true,
+		});
+
+		// 重置元数据保留 id 与端点/协议覆写，清除旧版写死的 128000/16384/text
+		expect(
+			resetModelMetadataToCatalog({
+				id: "deepseek/deepseek-v4.1-flash",
+				api: "openai-completions",
+				input: ["text"],
+				contextWindow: 128000,
+				maxTokens: 16384,
+				reasoning: false,
+				compat: { supportsStore: false },
+			}),
+		).toEqual({
+			id: "deepseek/deepseek-v4.1-flash",
+			api: "openai-completions",
+			compat: { supportsStore: false },
+		});
 	});
 });

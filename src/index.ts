@@ -12,6 +12,7 @@ const SUBCOMMANDS: readonly OmpCompletionItem[] = [
 	{ label: "use", value: "use", description: "Switch active session model" },
 	{ label: "role", value: "role", description: "Assign model role in config.yml" },
 	{ label: "icon", value: "icon", description: "Set or auto-match Tern provider icons" },
+	{ label: "reset-meta", value: "reset-meta", description: "Reset model metadata overrides to omp catalog defaults" },
 	{ label: "remove", value: "remove", description: "Delete a custom provider" },
 	{ label: "export", value: "export", description: "Export provider YAML without keys" },
 	{ label: "help", value: "help", description: "Show /provider usage" },

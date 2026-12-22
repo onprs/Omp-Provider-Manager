@@ -1,6 +1,6 @@
 {
   "name": "omp-provider-manager",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Manage custom providers and models for omp (oh-my-pi), with optional Tern integration.",
   "type": "module",
   "license": "MIT",

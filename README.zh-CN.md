@@ -82,6 +82,7 @@ tern plugin link ./Omp-Provider-Manager/tern
 | `/provider use <provider/模型>` | 切换当前会话使用的模型 |
 | `/provider role <角色> <provider/模型>` | 设置 `config.yml` 中的模型角色 |
 | `/provider icon <名称> <图标\|auto\|clear>` | 设置、自动匹配或重置单个 Provider 的 Tern 图标（或 `/provider icon auto` 批量匹配） |
+| `/provider reset-meta [名称]` | 清除静态模型元数据覆写，恢复从 `omp` 内置目录自动继承 |
 | `/provider remove <名称>` | 备份后删除指定 Provider |
 | `/provider export [名称]` | 导出已脱敏的 Provider YAML |
 
