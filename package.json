@@ -30,6 +30,9 @@
   "scripts": {
     "test": "bun test"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
     "src",
     "tern",

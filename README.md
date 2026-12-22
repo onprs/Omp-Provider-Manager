@@ -26,13 +26,19 @@ Manage custom providers and models for [omp (oh-my-pi)](https://github.com/can13
 
 ### 1. Install the `omp` extension
 
-Install from GitHub:
+Install from npm:
 
 ```bash
-omp plugin install github:onprs/Omp-Provider-Manager
+omp install omp-provider-manager
 ```
 
-Or install from a local clone:
+Or install from GitHub:
+
+```bash
+omp install github:onprs/Omp-Provider-Manager
+```
+
+Or link from a local clone:
 
 ```bash
 git clone https://github.com/onprs/Omp-Provider-Manager.git

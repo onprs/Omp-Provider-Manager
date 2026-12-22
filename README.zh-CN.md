@@ -26,10 +26,16 @@
 
 ### 1. 安装 `omp` 扩展
 
-从 GitHub 安装：
+从 npm 安装：
 
 ```bash
-omp plugin install github:onprs/Omp-Provider-Manager
+omp install omp-provider-manager
+```
+
+或从 GitHub 安装：
+
+```bash
+omp install github:onprs/Omp-Provider-Manager
 ```
 
 或从本地克隆链接：
