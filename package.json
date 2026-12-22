@@ -1,0 +1,40 @@
+{
+  "name": "omp-provider-manager",
+  "version": "0.1.0",
+  "description": "Manage custom providers and models for omp (oh-my-pi), with optional Tern integration.",
+  "type": "module",
+  "license": "MIT",
+  "author": "onprs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/onprs/Omp-Provider-Manager.git"
+  },
+  "homepage": "https://github.com/onprs/Omp-Provider-Manager#readme",
+  "bugs": {
+    "url": "https://github.com/onprs/Omp-Provider-Manager/issues"
+  },
+  "keywords": [
+    "omp",
+    "oh-my-pi",
+    "omp-plugin",
+    "omp-extension",
+    "provider",
+    "models",
+    "tern"
+  ],
+  "omp": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "files": [
+    "src",
+    "tern",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ]
+}

@@ -1,0 +1,3 @@
+palette "OMP Provider:"
+shot commands
+key Escape

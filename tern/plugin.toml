@@ -1,0 +1,7 @@
+schema = 1
+id = "omp-provider-manager"
+name = "OMP Provider Manager"
+version = "0.1.0"
+description = "Manage omp custom providers, test endpoints, and configure Carly's model."
+icon = "sparkle"
+window = "window.luau"
