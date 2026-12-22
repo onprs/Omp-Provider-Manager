@@ -111,6 +111,7 @@ tern.command({
 			return
 		end
 
+		local provider_icons = omp.scan_provider_icons(nil)
 		local items: { PickItem } = {}
 		local by_name: { [string]: omp.ScannedProvider } = {}
 		for _, entry in ipairs(scanned) do
@@ -119,6 +120,7 @@ tern.command({
 				label = entry.name,
 				detail = (entry.api or "per-model") .. " · " .. (entry.baseUrl or ""),
 				group = entry.keyKind,
+				icon = omp.resolve_provider_icon(entry.name, provider_icons, entry),
 			})
 		end
 
@@ -175,11 +177,19 @@ tern.command({
 				return
 			end
 
+			local provider_icons = omp.scan_provider_icons(nil)
+			local scanned_list = omp.scan_models_file(nil)
+			local scanned_by_name: { [string]: omp.ScannedProvider } = {}
+			for _, entry in ipairs(scanned_list) do
+				scanned_by_name[entry.name] = entry
+			end
+
 			local items: { PickItem } = {
 				{
 					label = "(Use default: @smol)",
 					detail = if current == "" then "current" else "clear carly.model",
 					group = "Default",
+					icon = "sparkle",
 					current = (current == ""),
 					selector = "",
 				} :: any,
@@ -196,6 +206,7 @@ tern.command({
 					label = selector,
 					detail = detail,
 					group = m.provider,
+					icon = omp.resolve_provider_icon(m.provider, provider_icons, scanned_by_name[m.provider]),
 					current = is_current,
 					selector = selector,
 				} :: any)

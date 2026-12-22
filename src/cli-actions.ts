@@ -1,12 +1,19 @@
 // /provider 非交互子命令处理（list / show / test / refresh / use / role / remove / export / help）
 
+import {
+	describeProviderIcon,
+	inferProviderIcon,
+	normalizeIconValue,
+} from "./icons.ts";
 import { resolveConfigPath, resolveModelsPath } from "./paths.ts";
 import { probeProvider } from "./probe.ts";
 import { classifyApiKey } from "./secrets.ts";
 import {
+	autoMatchProviderIcons,
 	exportProvidersYaml,
 	readModelsFile,
 	saveAndVerifyModels,
+	withProviderIcon,
 	writeModelRoleToConfig,
 } from "./store.ts";
 import type { OmpCommandContext, OmpExtensionApi } from "./types.ts";
@@ -20,6 +27,7 @@ const HELP_TEXT = [
 	"  /provider refresh [name]      Refresh omp model registry",
 	"  /provider use <provider/id>   Switch active session model",
 	"  /provider role <role> <spec>  Assign model role in config.yml",
+	"  /provider icon <name> <val>   Set Tern icon (or: /provider icon auto)",
 	"  /provider remove <name>       Delete a provider (backs up models.yml)",
 	"  /provider export [name]       Export provider YAML with keys redacted",
 ].join("\n");
@@ -74,6 +82,7 @@ export async function runProviderSubcommand(
 			`API: ${cfg.api ?? "(per-model)"}`,
 			`Auth / Key: ${keyInfo.display}`,
 			`Discovery: ${cfg.discovery?.type ?? "off"}`,
+			`Tern Icon: ${describeProviderIcon(name, data.providerIcons?.[name])}`,
 			`Models (${modelIds.length}): ${modelIds.length > 0 ? modelIds.join(", ") : "(none)"}`,
 		];
 		ctx.ui.notify(lines.join("\n"), "info");
@@ -186,6 +195,81 @@ export async function runProviderSubcommand(
 		return;
 	}
 
+	if (sub === "icon" || sub === "icons") {
+		const target = tokens[1];
+		const rawValue = tokens.slice(2).join(" ").trim();
+		const { data } = await readModelsFile(modelsPath);
+		const providers = data.providers ?? {};
+
+		if (!target) {
+			ctx.ui.notify(
+				"Usage: /provider icon auto | /provider icon <name> <provider:id|icon|path|auto|clear>",
+				"warning",
+			);
+			return;
+		}
+
+		if (
+			(target.toLowerCase() === "auto" || target.toLowerCase() === "sync") &&
+			!providers[target]
+		) {
+			const overwrite = rawValue.toLowerCase() === "--force";
+			const { nextData, updated } = autoMatchProviderIcons(data, { overwrite });
+			const entries = Object.entries(updated);
+			if (entries.length === 0) {
+				ctx.ui.notify("All custom providers already have matching Tern icons.", "info");
+				return;
+			}
+			await saveAndVerifyModels(modelsPath, nextData, {
+				modelRegistry: ctx.modelRegistry,
+			});
+			const summary = entries.map(([k, v]) => `- ${k} -> ${v}`).join("\n");
+			ctx.ui.notify(`Updated ${entries.length} Tern provider icon(s):\n${summary}`, "info");
+			return;
+		}
+
+		const cfg = providers[target];
+		if (!cfg) {
+			ctx.ui.notify(`Provider "${target}" not found.`, "warning");
+			return;
+		}
+
+		if (!rawValue) {
+			ctx.ui.notify(
+				`Tern icon for "${target}": ${describeProviderIcon(target, data.providerIcons?.[target])}`,
+				"info",
+			);
+			return;
+		}
+
+		const lowerVal = rawValue.toLowerCase();
+		let nextIcon: string | undefined;
+		if (lowerVal === "clear" || lowerVal === "default" || lowerVal === "reset") {
+			nextIcon = undefined;
+		} else if (lowerVal === "auto") {
+			nextIcon = inferProviderIcon(target, cfg);
+			if (!nextIcon) {
+				ctx.ui.notify(`Could not infer a Tern logo for "${target}".`, "warning");
+				return;
+			}
+		} else {
+			nextIcon = normalizeIconValue(rawValue);
+		}
+
+		const nextData = withProviderIcon(data, target, nextIcon);
+		await saveAndVerifyModels(modelsPath, nextData, {
+			modelRegistry: ctx.modelRegistry,
+			verifyProvider: target,
+		});
+		ctx.ui.notify(
+			nextIcon
+				? `Set Tern icon for "${target}" to ${nextIcon}.`
+				: `Reset Tern icon for "${target}" to default.`,
+			"info",
+		);
+		return;
+	}
+
 	if (sub === "remove" || sub === "rm" || sub === "delete") {
 		const name = tokens[1];
 		if (!name) {
@@ -206,11 +290,10 @@ export async function runProviderSubcommand(
 		}
 		const nextProviders = { ...(data.providers ?? {}) };
 		delete nextProviders[name];
-		await saveAndVerifyModels(
-			modelsPath,
-			{ ...data, providers: nextProviders },
-			{ modelRegistry: ctx.modelRegistry },
-		);
+		const nextData = withProviderIcon({ ...data, providers: nextProviders }, name, undefined);
+		await saveAndVerifyModels(modelsPath, nextData, {
+			modelRegistry: ctx.modelRegistry,
+		});
 		ctx.ui.notify(`Deleted provider "${name}".`, "info");
 		return;
 	}
@@ -224,7 +307,7 @@ export async function runProviderSubcommand(
 			return;
 		}
 		const subset = name ? { [name]: providers[name]! } : providers;
-		const yaml = exportProvidersYaml(subset);
+		const yaml = exportProvidersYaml(subset, data.providerIcons);
 		if (ctx.hasUI) {
 			await ctx.ui.editor(
 				name ? `Exported YAML (redacted) — ${name}` : "Exported YAML (redacted)",

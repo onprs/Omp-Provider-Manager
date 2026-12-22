@@ -116,9 +116,17 @@ describe("extension command", () => {
 		const roles = await readModelRoles(path.join(tmpDir, "config.yml"));
 		expect(roles.smol).toBe("demo/m-fast");
 
+		await handler!("icon demo openai", ctx);
+		const withIcon = await readModelsFile(modelsPath);
+		expect(withIcon.data.providerIcons?.demo).toBe("provider:openai");
+
+		await handler!("show demo", ctx);
+		expect(notifications.at(-1)?.msg).toContain("Tern Icon: provider:openai");
+
 		await handler!("remove demo", ctx);
 		const after = await readModelsFile(modelsPath);
 		expect(after.data.providers?.demo).toBeUndefined();
+		expect(after.data.providerIcons).toBeUndefined();
 	});
 
 	test("当 pi.pi.settings.setModelRole 可用时交由宿主持久化而不重复写盘", async () => {

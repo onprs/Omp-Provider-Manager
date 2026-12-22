@@ -4,6 +4,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { hasBuiltInTernLogo, inferProviderIcon, isImageIconPath } from "./icons.ts";
 import { resolveBackupsDir } from "./paths.ts";
 import { redactProviderForExport } from "./secrets.ts";
 import { SUPPORTED_DISCOVERY_TYPES } from "./templates.ts";
@@ -186,6 +187,21 @@ export function validateModelsConfig(data: ModelsFileConfig): string[] {
 	}
 	if (data.providers !== undefined && (typeof data.providers !== "object" || Array.isArray(data.providers))) {
 		return ["models.yml providers field must be a mapping."];
+	}
+	if (data.providerIcons !== undefined) {
+		if (
+			!data.providerIcons ||
+			typeof data.providerIcons !== "object" ||
+			Array.isArray(data.providerIcons)
+		) {
+			errors.push("models.yml providerIcons field must be a mapping of provider IDs to icon strings.");
+		} else {
+			for (const [k, v] of Object.entries(data.providerIcons)) {
+				if (typeof v !== "string") {
+					errors.push(`providerIcons.${k}: must be a string.`);
+				}
+			}
+		}
 	}
 	const providers = data.providers ?? {};
 	for (const [name, provider] of Object.entries(providers)) {
@@ -477,22 +493,102 @@ export async function writeModelRoleToConfig(
 	});
 }
 
+// ===== providerIcons 维护（新增、更新、重命名迁移、删除清理、批量自动匹配）=====
+
+export function withProviderIcon(
+	data: ModelsFileConfig,
+	providerName: string,
+	icon: string | undefined,
+): ModelsFileConfig {
+	const nextIcons: Record<string, string> = { ...(data.providerIcons ?? {}) };
+	const trimmed = icon?.trim();
+	if (trimmed) {
+		nextIcons[providerName] = trimmed;
+	} else {
+		delete nextIcons[providerName];
+	}
+
+	const nextData: ModelsFileConfig = { ...data };
+	if (Object.keys(nextIcons).length > 0) {
+		nextData.providerIcons = nextIcons;
+	} else {
+		delete nextData.providerIcons;
+	}
+	return nextData;
+}
+
+export function renameProviderIcon(
+	data: ModelsFileConfig,
+	oldName: string,
+	newName: string,
+): ModelsFileConfig {
+	const existing = data.providerIcons?.[oldName];
+	if (!existing) return data;
+	const nextIcons: Record<string, string> = {};
+	for (const [k, v] of Object.entries(data.providerIcons ?? {})) {
+		nextIcons[k === oldName ? newName : k] = v;
+	}
+	return { ...data, providerIcons: nextIcons };
+}
+
+export function autoMatchProviderIcons(
+	data: ModelsFileConfig,
+	options: { overwrite?: boolean } = {},
+): { nextData: ModelsFileConfig; updated: Record<string, string> } {
+	const providers = data.providers ?? {};
+	const currentIcons = data.providerIcons ?? {};
+	const nextIcons: Record<string, string> = { ...currentIcons };
+	const updated: Record<string, string> = {};
+
+	for (const [name, cfg] of Object.entries(providers)) {
+		const hasExisting = Boolean(currentIcons[name]?.trim());
+		if (!options.overwrite && hasExisting) continue;
+		if (!options.overwrite && hasBuiltInTernLogo(name)) continue;
+
+		const inferred = inferProviderIcon(name, cfg);
+		if (inferred && currentIcons[name] !== inferred) {
+			nextIcons[name] = inferred;
+			updated[name] = inferred;
+		}
+	}
+
+	const nextData: ModelsFileConfig = { ...data };
+	if (Object.keys(nextIcons).length > 0) {
+		nextData.providerIcons = nextIcons;
+	} else {
+		delete nextData.providerIcons;
+	}
+	return { nextData, updated };
+}
+
 // ===== 导入与导出（导出自动清除密钥）=====
 
 export function exportProvidersYaml(
 	providers: Record<string, ProviderConfig>,
+	providerIcons?: Record<string, string>,
 ): string {
 	const redacted: Record<string, ProviderConfig> = {};
+	const exportedIcons: Record<string, string> = {};
 	for (const [name, config] of Object.entries(providers)) {
 		redacted[name] = redactProviderForExport(config);
+		const icon = providerIcons?.[name]?.trim();
+		// 仅导出可跨设备复用的内置图标名，避免泄露本机文件路径
+		if (icon && !isImageIconPath(icon)) {
+			exportedIcons[name] = icon;
+		}
 	}
-	return stringifyYaml({ providers: redacted });
+	const payload: Record<string, unknown> = { providers: redacted };
+	if (Object.keys(exportedIcons).length > 0) {
+		payload.providerIcons = exportedIcons;
+	}
+	return stringifyYaml(payload);
 }
 
 export interface ParsedImportEntry {
 	name: string;
 	config: ProviderConfig;
 	needsApiKey: boolean;
+	icon?: string;
 }
 
 export function parseImportedProvidersYaml(
@@ -503,6 +599,13 @@ export function parseImportedProvidersYaml(
 	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
 		throw new Error("Imported YAML must be a mapping.");
 	}
+
+	const rawIcons =
+		parsed.providerIcons &&
+		typeof parsed.providerIcons === "object" &&
+		!Array.isArray(parsed.providerIcons)
+			? (parsed.providerIcons as Record<string, unknown>)
+			: undefined;
 
 	let map: Record<string, ProviderConfig>;
 	if (
@@ -550,7 +653,9 @@ export function parseImportedProvidersYaml(
 			// 保留未知 discovery.type，交给 omp 校验
 		}
 
-		entries.push({ name, config, needsApiKey });
+		const rawIcon = rawIcons?.[name];
+		const icon = typeof rawIcon === "string" && rawIcon.trim() ? rawIcon.trim() : undefined;
+		entries.push({ name, config, needsApiKey, ...(icon ? { icon } : {}) });
 	}
 
 	if (entries.length === 0) {

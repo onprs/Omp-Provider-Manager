@@ -665,4 +665,319 @@ function M.to_public_summaries(scanned: { ScannedProvider }, loaded_counts: { [s
 	return out
 end
 
+-- ===== Tern Provider 图标扫描与智能品牌匹配 =====
+
+local TERN_LOGO_SET: { [string]: boolean } = {
+	openai = true,
+	["openai-codex"] = true,
+	anthropic = true,
+	google = true,
+	gemini = true,
+	["google-vertex"] = true,
+	["google-antigravity"] = true,
+	xai = true,
+	meta = true,
+	mistral = true,
+	deepseek = true,
+	moonshot = true,
+	["kimi-code"] = true,
+	zai = true,
+	["zhipu-coding-plan"] = true,
+	minimax = true,
+	["minimax-code"] = true,
+	["qwen-portal"] = true,
+	["alibaba-coding-plan"] = true,
+	qianfan = true,
+	stepfun = true,
+	xiaomi = true,
+	yandex = true,
+	gigachat = true,
+	sakana = true,
+	sarvam = true,
+	cohere = true,
+	perplexity = true,
+	poolside = true,
+	inception = true,
+	liquid = true,
+	nace = true,
+	typesafe = true,
+	nvidia = true,
+	["amazon-bedrock"] = true,
+	azure = true,
+	snowflake = true,
+	["apple-intelligence"] = true,
+	["github-copilot"] = true,
+	["gitlab-duo"] = true,
+	cursor = true,
+	devin = true,
+	kiro = true,
+	["cline-pass"] = true,
+	commandcode = true,
+	["charm-hyper"] = true,
+	kilo = true,
+	opencode = true,
+	["opencode-zen"] = true,
+	stencil = true,
+	openrouter = true,
+	["vercel-ai-gateway"] = true,
+	["cloudflare-ai-gateway"] = true,
+	huggingface = true,
+	groq = true,
+	cerebras = true,
+	sambanova = true,
+	fireworks = true,
+	together = true,
+	deepinfra = true,
+	baseten = true,
+	friendli = true,
+	novita = true,
+	nanogpt = true,
+	siliconflow = true,
+	synthetic = true,
+	venice = true,
+	coreweave = true,
+	modal = true,
+	modular = true,
+	verda = true,
+	arkanecloud = true,
+	helmcode = true,
+	coralbricks = true,
+	chutes = true,
+	["singularityapi-dev"] = true,
+	abliteration = true,
+	refuseless = true,
+	["yolo-auto"] = true,
+	scaleway = true,
+	ovhai = true,
+	["gmi-cloud"] = true,
+	aimlapi = true,
+	aiand = true,
+	zenmux = true,
+	umans = true,
+	["wafer-serverless"] = true,
+	litellm = true,
+	bifrost = true,
+	otari = true,
+	ollama = true,
+	["lm-studio"] = true,
+	["llama-cpp"] = true,
+	vllm = true,
+	exa = true,
+	tavily = true,
+	kagi = true,
+	parallel = true,
+}
+
+local function normalize_logo_id(raw: string): string
+	local lowered = string.lower(raw)
+	local replaced = (string.gsub(lowered, "[^a-z0-9%-]+", "-"))
+	replaced = (string.gsub(replaced, "^%-+", ""))
+	replaced = (string.gsub(replaced, "%-+$", ""))
+	return replaced
+end
+
+local function is_image_icon_path(val: string): boolean
+	local lower = string.lower(val)
+	return string.match(lower, "%.png$") ~= nil
+		or string.match(lower, "%.jpe?g$") ~= nil
+		or string.match(lower, "%.gif$") ~= nil
+		or string.match(lower, "%.webp$") ~= nil
+		or string.match(lower, "%.bmp$") ~= nil
+		or string.match(lower, "%.ico$") ~= nil
+		or string.match(lower, "%.tiff?$") ~= nil
+		or string.match(lower, "%.avif$") ~= nil
+		or string.match(lower, "%.heic$") ~= nil
+end
+
+-- 只读扫描 models.yml 根级的 providerIcons 映射
+function M.scan_provider_icons(models_path: string?): { [string]: string }
+	local target = models_path or M.resolve_models_path()
+	if not target or not tern.fs.exists(target) then
+		return {}
+	end
+	local ok, content = pcall(tern.fs.read, target)
+	if not ok or type(content) ~= "string" then
+		return {}
+	end
+
+	local icons: { [string]: string } = {}
+	local in_icons = false
+	local entry_indent: number? = nil
+
+	for raw_line in string.gmatch(content .. "\n", "([^\r\n]*)\r?\n") do
+		local stripped = trim(raw_line)
+		if stripped == "" or string.sub(stripped, 1, 1) == "#" then
+			continue
+		end
+		local spaces = string.match(raw_line, "^(%s*)") or ""
+		local indent = #spaces
+
+		if indent == 0 then
+			if string.match(stripped, "^providerIcons:%s*$") or string.match(stripped, "^providerIcons:%s+#") then
+				in_icons = true
+				entry_indent = nil
+			else
+				in_icons = false
+				entry_indent = nil
+			end
+			continue
+		end
+
+		if not in_icons then
+			continue
+		end
+		if entry_indent == nil then
+			entry_indent = indent
+		end
+		if indent == entry_indent then
+			local k, v = string.match(stripped, "^([^:]+):%s*(.+)$")
+			if k and v then
+				local key = unquote_yaml(k)
+				local val = unquote_yaml(v)
+				if key ~= "" and val ~= "" then
+					icons[key] = val
+				end
+			end
+		end
+	end
+
+	return icons
+end
+
+-- 推断 provider 在 Tern 选择器中应显示的图标名（PickItem.icon）
+function M.resolve_provider_icon(
+	provider_name: string,
+	configured_icons: { [string]: string }?,
+	scanned: ScannedProvider?
+): string?
+	if configured_icons then
+		local configured = configured_icons[provider_name]
+		if type(configured) == "string" and configured ~= "" and not is_image_icon_path(configured) then
+			return configured
+		end
+	end
+
+	local exact = normalize_logo_id(provider_name)
+	if TERN_LOGO_SET[exact] then
+		return "provider:" .. exact
+	end
+
+	local lower_name = string.lower((string.gsub(provider_name, "^[Cc][Uu][Ss][Tt][Oo][Mm][%._%-]", "")))
+	local name_rules: { { string } } = {
+		{ "openai%-codex", "openai-codex" },
+		{ "codex", "openai-codex" },
+		{ "opencode%-zen", "opencode-zen" },
+		{ "opencode", "opencode" },
+		{ "commandcode", "commandcode" },
+		{ "command%-code", "commandcode" },
+		{ "openrouter", "openrouter" },
+		{ "anthropic", "anthropic" },
+		{ "claude", "anthropic" },
+		{ "google%-antigravity", "google-antigravity" },
+		{ "antigravity", "google-antigravity" },
+		{ "google%-vertex", "google-vertex" },
+		{ "vertex", "google-vertex" },
+		{ "gemini", "gemini" },
+		{ "google", "google" },
+		{ "deepseek", "deepseek" },
+		{ "zhipu%-coding%-plan", "zhipu-coding-plan" },
+		{ "zhipu", "zai" },
+		{ "bigmodel", "zai" },
+		{ "glm", "zai" },
+		{ "zai", "zai" },
+		{ "kimi%-code", "kimi-code" },
+		{ "kimi", "kimi-code" },
+		{ "moonshot", "moonshot" },
+		{ "minimax%-code", "minimax-code" },
+		{ "minimax", "minimax" },
+		{ "alibaba%-coding%-plan", "alibaba-coding-plan" },
+		{ "qwen", "qwen-portal" },
+		{ "dashscope", "qwen-portal" },
+		{ "alibaba", "alibaba-coding-plan" },
+		{ "lm%-studio", "lm-studio" },
+		{ "lmstudio", "lm-studio" },
+		{ "llama%-cpp", "llama-cpp" },
+		{ "llama", "llama-cpp" },
+		{ "ollama", "ollama" },
+		{ "vllm", "vllm" },
+		{ "litellm", "litellm" },
+		{ "github%-copilot", "github-copilot" },
+		{ "copilot", "github-copilot" },
+		{ "cursor", "cursor" },
+		{ "amazon%-bedrock", "amazon-bedrock" },
+		{ "bedrock", "amazon-bedrock" },
+		{ "azure", "azure" },
+		{ "siliconflow", "siliconflow" },
+		{ "huggingface", "huggingface" },
+		{ "nvidia", "nvidia" },
+		{ "grok", "xai" },
+		{ "xai", "xai" },
+		{ "mistral", "mistral" },
+		{ "groq", "groq" },
+		{ "cerebras", "cerebras" },
+		{ "together", "together" },
+		{ "fireworks", "fireworks" },
+		{ "cohere", "cohere" },
+		{ "perplexity", "perplexity" },
+		{ "openai", "openai" },
+		{ "gpt", "openai" },
+	}
+	-- 最早出现位置优先，同起点最长匹配优先（避免中转后缀品牌词覆盖主名称）
+	local best_start: number? = nil
+	local best_len = 0
+	local best_logo: string? = nil
+	for _, rule in ipairs(name_rules) do
+		local s, e = string.find(lower_name, rule[1])
+		if s and e then
+			local mlen = e - s + 1
+			if best_start == nil or s < best_start or (s == best_start and mlen > best_len) then
+				best_start = s
+				best_len = mlen
+				best_logo = rule[2]
+			end
+		end
+	end
+	if best_logo then
+		return "provider:" .. best_logo
+	end
+
+	if scanned then
+		local base = string.lower(scanned.baseUrl or "")
+		if string.find(base, "openrouter%.ai") then
+			return "provider:openrouter"
+		elseif string.find(base, "anthropic%.com") then
+			return "provider:anthropic"
+		elseif string.find(base, "generativelanguage%.googleapis%.com") then
+			return "provider:gemini"
+		elseif string.find(base, "deepseek%.com") then
+			return "provider:deepseek"
+		elseif string.find(base, "openai%.com") then
+			return "provider:openai"
+		elseif string.find(base, ":11434") or scanned.engineType == "ollama" or scanned.discoveryType == "ollama" then
+			return "provider:ollama"
+		elseif string.find(base, ":1234") or scanned.engineType == "lm-studio" or scanned.discoveryType == "lm-studio" then
+			return "provider:lm-studio"
+		end
+
+		local api = string.lower(scanned.api or "")
+		if api == "openai-codex-responses" then
+			return "provider:openai-codex"
+		elseif api == "openai-responses" or api == "openai-completions" then
+			return "provider:openai"
+		elseif api == "anthropic-messages" then
+			return "provider:anthropic"
+		elseif api == "google-generative-ai" then
+			return "provider:gemini"
+		elseif api == "google-vertex" then
+			return "provider:google-vertex"
+		elseif api == "bedrock-converse-stream" then
+			return "provider:amazon-bedrock"
+		elseif api == "azure-openai-responses" then
+			return "provider:azure"
+		end
+	end
+
+	return nil
+end
+
 return M

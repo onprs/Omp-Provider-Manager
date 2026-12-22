@@ -89,6 +89,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "apiKey",
 		authHeader: true,
 		discovery: { type: "openai-models-list" },
+		defaultIcon: "provider:openai",
 	},
 	{
 		id: "openai-responses",
@@ -100,6 +101,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "apiKey",
 		authHeader: true,
 		discovery: { type: "openai-models-list" },
+		defaultIcon: "provider:openai",
 	},
 	{
 		id: "anthropic-compatible",
@@ -110,6 +112,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		api: "anthropic-messages",
 		auth: "apiKey",
 		authHeader: false,
+		defaultIcon: "provider:anthropic",
 	},
 	{
 		id: "google-gemini",
@@ -120,6 +123,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		api: "google-generative-ai",
 		auth: "apiKey",
 		authHeader: false,
+		defaultIcon: "provider:gemini",
 	},
 	{
 		id: "deepseek",
@@ -131,6 +135,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "apiKey",
 		authHeader: true,
 		discovery: { type: "openai-models-list" },
+		defaultIcon: "provider:deepseek",
 	},
 	{
 		id: "openrouter",
@@ -142,6 +147,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "apiKey",
 		authHeader: true,
 		discovery: { type: "openrouter" },
+		defaultIcon: "provider:openrouter",
 	},
 	{
 		id: "ollama",
@@ -153,6 +159,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "none",
 		type: "ollama",
 		discovery: { type: "ollama" },
+		defaultIcon: "provider:ollama",
 	},
 	{
 		id: "lm-studio",
@@ -164,6 +171,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		auth: "none",
 		type: "lm-studio",
 		discovery: { type: "lm-studio" },
+		defaultIcon: "provider:lm-studio",
 	},
 	{
 		id: "custom",

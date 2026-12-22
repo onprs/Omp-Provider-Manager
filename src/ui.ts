@@ -1,5 +1,14 @@
 // /provider 交互式界面（基于 omp 原生 ctx.ui 对话框，兼容普通终端与 Tern 原生界面）
 
+import {
+	describeProviderIcon,
+	hasBuiltInTernLogo,
+	inferProviderIcon,
+	normalizeIconValue,
+	POPULAR_PROVIDER_LOGOS,
+	TERN_GENERIC_ICONS,
+	TERN_PROVIDER_LOGOS,
+} from "./icons.ts";
 import { resolveConfigPath, resolveModelsPath } from "./paths.ts";
 import { probeProvider } from "./probe.ts";
 import {
@@ -9,13 +18,16 @@ import {
 	resolveApiKeyValue,
 } from "./secrets.ts";
 import {
+	autoMatchProviderIcons,
 	exportProvidersYaml,
 	isValidHttpUrl,
 	isValidProviderName,
 	parseImportedProvidersYaml,
 	readModelRoles,
 	readModelsFile,
+	renameProviderIcon,
 	saveAndVerifyModels,
+	withProviderIcon,
 	writeModelRoleToConfig,
 } from "./store.ts";
 import {
@@ -408,7 +420,7 @@ async function runAddProviderWizard(
 		newProvider.models = selectedModels;
 	}
 
-	const nextData: ModelsFileConfig = {
+	let nextData: ModelsFileConfig = {
 		...data,
 		providers: {
 			...providers,
@@ -416,12 +428,23 @@ async function runAddProviderWizard(
 		},
 	};
 
+	// 若自定义名称未命中 Tern 内置 Logo，自动写入最匹配的 providerIcons 条目
+	let inferredIcon: string | undefined;
+	if (!hasBuiltInTernLogo(name)) {
+		inferredIcon = inferProviderIcon(name, newProvider, template.defaultIcon);
+		if (inferredIcon) {
+			nextData = withProviderIcon(nextData, name, inferredIcon);
+		}
+	}
+
 	const saved = await commitModels(
 		ctx,
 		modelsPath,
 		nextData,
 		name,
-		`Saved provider "${name}" (${selectedModels.length} static models).`,
+		inferredIcon
+			? `Saved provider "${name}" (${selectedModels.length} static models, icon: ${inferredIcon}).`
+			: `Saved provider "${name}" (${selectedModels.length} static models).`,
 	);
 	if (!saved) return;
 
@@ -1031,6 +1054,120 @@ async function editCompatOptions(
 	}
 }
 
+// ===== 设置 Tern Provider 图标（models.yml 根级 providerIcons）=====
+
+async function editProviderIcon(
+	ctx: OmpCommandContext,
+	modelsPath: string,
+	providerName: string,
+): Promise<void> {
+	while (true) {
+		const { data } = await readModelsFile(modelsPath);
+		const provider = data.providers?.[providerName];
+		if (!provider) return;
+
+		const currentIcon = data.providerIcons?.[providerName];
+		const recommended = inferProviderIcon(providerName, provider);
+
+		const autoAction = recommended
+			? `Auto-match recommended (${recommended})`
+			: undefined;
+		const pickLogoAction = "Choose brand logo (provider:*)…";
+		const pickGenericAction = "Choose generic Tern icon…";
+		const customAction = "Enter custom icon name or image path…";
+		const resetAction = "Reset to default";
+		const backAction = "Back";
+
+		const options: string[] = [];
+		if (autoAction) options.push(autoAction);
+		options.push(pickLogoAction, pickGenericAction, customAction);
+		if (currentIcon) options.push(resetAction);
+		options.push(backAction);
+
+		const choice = await ctx.ui.select(
+			`Tern icon — ${providerName} (${describeProviderIcon(providerName, currentIcon)})`,
+			options,
+		);
+		if (choice === undefined || choice === backAction) return;
+
+		const saveIcon = async (nextIcon: string | undefined, msg: string): Promise<void> => {
+			const nextData = withProviderIcon(data, providerName, nextIcon);
+			await commitModels(ctx, modelsPath, nextData, providerName, msg);
+		};
+
+		if (autoAction && choice === autoAction && recommended) {
+			await saveIcon(recommended, `Set Tern icon for "${providerName}" to ${recommended}.`);
+			return;
+		}
+
+		if (choice === pickLogoAction) {
+			const popularSet = new Set<string>(POPULAR_PROVIDER_LOGOS);
+			const restLogos = TERN_PROVIDER_LOGOS.filter((id) => !popularSet.has(id));
+			const orderedLogos = [...POPULAR_PROVIDER_LOGOS, ...restLogos];
+			const logoOptions = [
+				"Filter logos…",
+				...orderedLogos.map((id) => `provider:${id}`),
+				"Back",
+			];
+			const picked = await ctx.ui.select(`Brand logos — ${providerName}`, logoOptions);
+			if (!picked || picked === "Back") continue;
+
+			if (picked === "Filter logos…") {
+				const query = await ctx.ui.input("Search brand logo", "e.g. openai, codex, deepseek, claude");
+				const q = query?.trim().toLowerCase();
+				if (!q) continue;
+				const matched = orderedLogos
+					.filter((id) => id.includes(q))
+					.map((id) => `provider:${id}`);
+				if (matched.length === 0) {
+					ctx.ui.notify(`No Tern brand logo matched "${q}".`, "warning");
+					continue;
+				}
+				const pickedFiltered = await ctx.ui.select(
+					`Matching logos (${matched.length})`,
+					[...matched, "Back"],
+				);
+				if (!pickedFiltered || pickedFiltered === "Back") continue;
+				await saveIcon(pickedFiltered, `Set Tern icon for "${providerName}" to ${pickedFiltered}.`);
+				return;
+			}
+
+			await saveIcon(picked, `Set Tern icon for "${providerName}" to ${picked}.`);
+			return;
+		}
+
+		if (choice === pickGenericAction) {
+			const picked = await ctx.ui.select(
+				`Generic Tern icons — ${providerName}`,
+				[...TERN_GENERIC_ICONS, "Back"],
+			);
+			if (!picked || picked === "Back") continue;
+			await saveIcon(picked, `Set Tern icon for "${providerName}" to ${picked}.`);
+			return;
+		}
+
+		if (choice === customAction) {
+			const raw = await ctx.ui.input(
+				"Icon name or image path (relative to models.yml or ~)",
+				currentIcon ?? recommended ?? "provider:openai",
+			);
+			if (raw === undefined) continue;
+			const normalized = normalizeIconValue(raw);
+			if (!normalized) {
+				ctx.ui.notify("Icon value cannot be empty.", "warning");
+				continue;
+			}
+			await saveIcon(normalized, `Set Tern icon for "${providerName}" to ${normalized}.`);
+			return;
+		}
+
+		if (choice === resetAction) {
+			await saveIcon(undefined, `Reset Tern icon for "${providerName}" to default.`);
+			return;
+		}
+	}
+}
+
 // ===== 单个 Provider 详情页 =====
 
 async function manageSingleProvider(
@@ -1047,12 +1184,14 @@ async function manageSingleProvider(
 		const keyInfo = classifyApiKey(provider);
 		const staticCount = provider.models?.length ?? 0;
 		const loadedCount = getLoadedModelCounts(ctx).get(providerName) ?? 0;
+		const iconLabel = describeProviderIcon(providerName, data.providerIcons?.[providerName]);
 
 		const actions = [
 			"Test connection & latency",
 			"Sync / pick models from remote",
 			`Manage models (${staticCount} configured, ${loadedCount} loaded)`,
 			"Edit connection, API key, headers & compat",
+			`Set Tern icon (${iconLabel})`,
 			"Switch active model from this provider",
 			"Export provider (redacted YAML)",
 			"Rename provider",
@@ -1134,6 +1273,11 @@ async function manageSingleProvider(
 		}
 
 		if (choice === actions[4]) {
+			await editProviderIcon(ctx, modelsPath, providerName);
+			continue;
+		}
+
+		if (choice === actions[5]) {
 			const available = (ctx.modelRegistry?.getAll?.("all") ?? [])
 				.filter((m) => m.provider === providerName)
 				.map((m) => m.id);
@@ -1149,13 +1293,13 @@ async function manageSingleProvider(
 			continue;
 		}
 
-		if (choice === actions[5]) {
-			const yaml = exportProvidersYaml({ [providerName]: provider });
+		if (choice === actions[6]) {
+			const yaml = exportProvidersYaml({ [providerName]: provider }, data.providerIcons);
 			await ctx.ui.editor(`Exported YAML (keys redacted) — ${providerName}`, yaml);
 			continue;
 		}
 
-		if (choice === actions[6]) {
+		if (choice === actions[7]) {
 			const rawNewName = await ctx.ui.input("New provider ID", providerName);
 			const newName = rawNewName?.trim();
 			if (!newName || newName === providerName) continue;
@@ -1171,7 +1315,11 @@ async function manageSingleProvider(
 			for (const [k, v] of Object.entries(data.providers ?? {})) {
 				nextProviders[k === providerName ? newName : k] = v;
 			}
-			const nextData: ModelsFileConfig = { ...data, providers: nextProviders };
+			const nextData = renameProviderIcon(
+				{ ...data, providers: nextProviders },
+				providerName,
+				newName,
+			);
 			const ok = await commitModels(
 				ctx,
 				modelsPath,
@@ -1185,7 +1333,7 @@ async function manageSingleProvider(
 			continue;
 		}
 
-		if (choice === actions[7]) {
+		if (choice === actions[8]) {
 			const confirmed = await ctx.ui.confirm(
 				"Delete provider?",
 				`Delete "${providerName}" from models.yml? A backup will be saved first.`,
@@ -1193,7 +1341,11 @@ async function manageSingleProvider(
 			if (!confirmed) continue;
 			const nextProviders = { ...(data.providers ?? {}) };
 			delete nextProviders[providerName];
-			const nextData: ModelsFileConfig = { ...data, providers: nextProviders };
+			const nextData = withProviderIcon(
+				{ ...data, providers: nextProviders },
+				providerName,
+				undefined,
+			);
 			const ok = await commitModels(
 				ctx,
 				modelsPath,
@@ -1228,6 +1380,7 @@ async function runImportFlow(
 
 	const { data } = await readModelsFile(modelsPath);
 	const nextProviders = { ...(data.providers ?? {}) };
+	let nextData: ModelsFileConfig = { ...data, providers: nextProviders };
 	const importedNames: string[] = [];
 
 	for (const entry of entries) {
@@ -1270,6 +1423,12 @@ async function runImportFlow(
 		}
 
 		nextProviders[targetName] = cfg;
+		const resolvedIcon =
+			entry.icon ??
+			(!hasBuiltInTernLogo(targetName) ? inferProviderIcon(targetName, cfg) : undefined);
+		if (resolvedIcon) {
+			nextData = withProviderIcon(nextData, targetName, resolvedIcon);
+		}
 		importedNames.push(targetName);
 	}
 
@@ -1281,7 +1440,7 @@ async function runImportFlow(
 	await commitModels(
 		ctx,
 		modelsPath,
-		{ ...data, providers: nextProviders },
+		{ ...nextData, providers: nextProviders },
 		importedNames[0],
 		`Imported ${importedNames.length} provider(s): ${importedNames.join(", ")}.`,
 	);
@@ -1316,8 +1475,15 @@ export async function runProviderManagerUI(
 			formatProviderRow(name, providers[name]!, loadedCounts),
 		);
 
+		const pendingIcons = autoMatchProviderIcons(data);
+		const unmatchedIconCount = Object.keys(pendingIcons.updated).length;
+
 		const addAction = "+ Add provider…";
 		const importAction = "Import provider (YAML)…";
+		const autoMatchIconsAction =
+			unmatchedIconCount > 0
+				? `Auto-match Tern icons (${unmatchedIconCount} unmatched)`
+				: undefined;
 		const refreshAction = "Refresh model catalog";
 		const closeAction = "Close";
 
@@ -1325,6 +1491,7 @@ export async function runProviderManagerUI(
 			...providerRows,
 			addAction,
 			importAction,
+			...(autoMatchIconsAction ? [autoMatchIconsAction] : []),
 			refreshAction,
 			closeAction,
 		];
@@ -1337,6 +1504,12 @@ export async function runProviderManagerUI(
 		const choice = await ctx.ui.select(
 			`Custom Providers (${names.length}) — active: ${currentLabel}`,
 			options,
+			{
+				helpText:
+					names.length > 0
+						? "Select a provider to edit, test, manage models, set icon, or delete"
+						: "Add a custom provider or import YAML",
+			},
 		);
 
 		if (choice === undefined || choice === closeAction) return;
@@ -1348,6 +1521,20 @@ export async function runProviderManagerUI(
 
 		if (choice === importAction) {
 			await runImportFlow(ctx, modelsPath);
+			continue;
+		}
+
+		if (autoMatchIconsAction && choice === autoMatchIconsAction) {
+			const summary = Object.entries(pendingIcons.updated)
+				.map(([k, v]) => `${k} -> ${v}`)
+				.join(", ");
+			await commitModels(
+				ctx,
+				modelsPath,
+				pendingIcons.nextData,
+				undefined,
+				`Matched ${unmatchedIconCount} Tern icon(s): ${summary}`,
+			);
 			continue;
 		}
 

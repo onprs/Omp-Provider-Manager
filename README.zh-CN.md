@@ -10,6 +10,7 @@
 - **内置常用模板**：预置 OpenAI 兼容、OpenAI Responses API、Anthropic 兼容、Google Gemini、DeepSeek、OpenRouter、Ollama、LM Studio 以及空白自定义模板。
 - **连通性测试与模型同步**：检测端点可用性与响应延迟，通过支持关键词筛选的多选列表勾选或同步远端模型。
 - **模型元数据与角色管理**：编辑上下文窗口、最大输出、输入模态、推理开关、Thinking 配置、价格、请求头和 `compat` 选项；一键切换当前会话模型或分配模型角色（`default`、`smol`、`slow`、`plan` 等）。
+- **Tern 图标自动匹配**：为自定义 Provider 自动匹配品牌 Logo（写入 `models.yml` 根级 `providerIcons`），支持手动选择品牌 Logo、内置图标或本地图片，并在重命名或删除时自动同步。
 - **安全写入与自动回滚**：每次写入前自动备份 `models.yml`，在类 Unix 系统上将权限收紧为 `0600`，写入后自动刷新模型目录，校验失败时自动回滚到备份。
 - **脱敏导入导出**：导出配置时自动清除明文 API Key 与敏感请求头，导入他人分享的配置时按需引导补填密钥。
 - **多种密钥格式**：支持直接填写明文 API Key、环境变量名（`$ENV_VAR` 或 `ENV_VAR`）以及 `!命令` 引用，并支持将现有的 `!命令` 密钥一键迁移为明文。
@@ -80,6 +81,7 @@ tern plugin link ./Omp-Provider-Manager/tern
 | `/provider refresh [名称]` | 刷新模型目录与命令密钥缓存 |
 | `/provider use <provider/模型>` | 切换当前会话使用的模型 |
 | `/provider role <角色> <provider/模型>` | 设置 `config.yml` 中的模型角色 |
+| `/provider icon <名称> <图标\|auto\|clear>` | 设置、自动匹配或重置单个 Provider 的 Tern 图标（或 `/provider icon auto` 批量匹配） |
 | `/provider remove <名称>` | 备份后删除指定 Provider |
 | `/provider export [名称]` | 导出已脱敏的 Provider YAML |
 

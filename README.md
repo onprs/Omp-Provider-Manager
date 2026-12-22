@@ -10,6 +10,7 @@ Manage custom providers and models for [omp (oh-my-pi)](https://github.com/can13
 - **Built-in presets**: Quick templates for OpenAI-compatible relays, OpenAI Responses API, Anthropic-compatible endpoints, Google Gemini, DeepSeek, OpenRouter, Ollama, LM Studio, and custom setups.
 - **Connection testing & model sync**: Probe remote endpoints for connectivity and latency, then select or sync models with a searchable checkbox picker.
 - **Model metadata & roles**: Edit context windows, max output tokens, modalities, reasoning, thinking modes, pricing, headers, and `compat` flags; switch the active session model or assign model roles (`default`, `smol`, `slow`, `plan`, etc.).
+- **Tern provider icons**: Automatically matches brand logos (`providerIcons` in `models.yml`) for custom providers, supports manual brand/icon/image selection, and keeps icons synced on rename or delete.
 - **Safe config updates**: Every change backs up `models.yml` before writing, sets restrictive permissions (`0600`) on POSIX systems, and refreshes the model registry with automatic rollback on validation errors.
 - **Redacted import / export**: Export provider YAML with API keys and sensitive headers automatically redacted, and import shared provider definitions with guided key entry.
 - **Flexible key formats**: Supports literal API keys, environment variable names (`$ENV_VAR` or `ENV_VAR`), and `!command` secret lookups, with one-step migration from `!command` entries to literal keys.
@@ -80,6 +81,7 @@ Quick subcommands:
 | `/provider refresh [name]` | Refresh the model catalog and command-resolved credentials |
 | `/provider use <provider/model>` | Switch the active model for the current session |
 | `/provider role <role> <provider/model>` | Assign a model role in `config.yml` |
+| `/provider icon <name> <icon\|auto\|clear>` | Set, auto-match, or reset a provider's Tern icon (or `/provider icon auto` for all) |
 | `/provider remove <name>` | Delete a provider after backing up `models.yml` |
 | `/provider export [name]` | Export redacted provider YAML |
 

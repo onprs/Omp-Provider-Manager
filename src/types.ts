@@ -142,6 +142,7 @@ export interface ProviderTemplate {
 	type?: string;
 	discovery?: DiscoveryConfig;
 	compat?: Record<string, unknown>;
+	defaultIcon?: string;
 }
 
 // ===== omp 扩展运行期类型（与 omp v19.8.9 对齐，无外部运行时包依赖）=====
